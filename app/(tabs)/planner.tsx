@@ -34,11 +34,97 @@ export default function PlannerScreen() {
     const [newEventTitle, setNewEventTitle] = useState('');
     const [markedDates, setMarkedDates] = useState<{ [key: string]: any }>({});
 
+    const [defaultCalendarId, setDefaultCalendarId] = useState<string | null>(null);
+
     useEffect(() => {
         if (user) {
+            loadCalendars();
             loadEvents();
         }
     }, [user]);
+
+    const loadCalendars = async () => {
+        if (!user) {
+            console.log('loadCalendars: No user');
+            return;
+        }
+
+        console.log('loadCalendars: Fetching for user', user.id);
+
+        // 1. Try to find a default calendar
+        const { data, error } = await supabase
+            .from('calendars')
+            .select('id')
+            .eq('owner_user_id', user.id)
+            .eq('is_default', true)
+            .maybeSingle(); // Use maybeSingle to handle 0 or 1 results
+
+        console.log('loadCalendars: Query result', { data, error });
+
+        if (data) {
+            setDefaultCalendarId(data.id);
+        } else {
+            console.log('loadCalendars: No calendar found, creating one...');
+            // 2. If none, create one
+            const { data: newCal, error: createError } = await supabase
+                .from('calendars')
+                .insert({
+                    name: 'My Calendar',
+                    owner_user_id: user.id,
+                    is_default: true,
+                    color: '#4F46E5'
+                })
+                .select()
+                .single();
+
+            console.log('loadCalendars: Create result', { newCal, createError });
+
+            if (newCal) {
+                setDefaultCalendarId(newCal.id);
+            } else if (createError) {
+                console.error('Error creating calendar:', createError);
+                alert('Calendar creation failed: ' + createError.message);
+            }
+        }
+    };
+
+    const createEvent = async () => {
+        if (!newEventTitle.trim()) {
+            alert('Please enter an event title');
+            return;
+        }
+        if (!user) {
+            alert('No user logged in');
+            return;
+        }
+        if (!defaultCalendarId) {
+            alert('Calendar not ready. Please wait or check console for errors.');
+            return;
+        }
+
+        // Default to logic: start at 9am on selected date, 1 hour duration
+        const start = new Date(selectedDate);
+        start.setHours(9, 0, 0);
+        const end = new Date(selectedDate);
+        end.setHours(10, 0, 0);
+
+        const { error } = await supabase.from('events').insert({
+            calendar_id: defaultCalendarId,
+            title: newEventTitle.trim(),
+            start_at: start.toISOString(),
+            end_at: end.toISOString(),
+            created_by: user.id,
+            is_all_day: false
+        });
+
+        if (error) {
+            alert('Error creating event: ' + error.message);
+        } else {
+            setNewEventTitle('');
+            setModalVisible(false);
+            loadEvents();
+        }
+    };
 
     const loadEvents = async () => {
         if (!user) return;
@@ -56,7 +142,7 @@ export default function PlannerScreen() {
             // Mark dates that have events
             const marks: { [key: string]: any } = {};
             data.forEach((event: Event) => {
-                const date = event.start_at.split('T')[0];
+                const date = new Date(event.start_at).toISOString().split('T')[0];
                 marks[date] = { marked: true, dotColor: '#007AFF' };
             });
             setMarkedDates(marks);
@@ -64,7 +150,7 @@ export default function PlannerScreen() {
     };
 
     const filteredEvents = events.filter(
-        (event) => event.start_at.split('T')[0] === selectedDate
+        (event) => new Date(event.start_at).toISOString().split('T')[0] === selectedDate
     );
 
     const handleDayPress = (day: DateData) => {
@@ -159,10 +245,7 @@ export default function PlannerScreen() {
                         />
                         <TouchableOpacity
                             style={styles.saveButton}
-                            onPress={() => {
-                                alert('Event creation coming soon!');
-                                setModalVisible(false);
-                            }}
+                            onPress={createEvent}
                         >
                             <Text style={styles.buttonText}>Save</Text>
                         </TouchableOpacity>

@@ -71,18 +71,29 @@ export default function TasksScreen() {
     };
 
     const createTask = async () => {
-        if (!newTaskTitle.trim() || !user) return;
+        if (!newTaskTitle.trim()) {
+            Alert.alert('Validation Check', 'Please enter a task title');
+            return;
+        }
+        if (!user) {
+            Alert.alert('Auth Check', 'No user found');
+            return;
+        }
 
-        const { error } = await supabase.from('tasks').insert({
+        console.log('Creating task for user:', user.id);
+
+        const { data, error } = await supabase.from('tasks').insert({
             title: newTaskTitle.trim(),
             status: 'todo',
             priority: 'medium',
             created_by: user.id,
-        });
+        }).select();
 
         if (error) {
-            Alert.alert('Error', error.message);
+            console.error('Supabase Error:', error);
+            Alert.alert('Creation Failed', error.message);
         } else {
+            console.log('Task created:', data);
             setNewTaskTitle('');
             setModalVisible(false);
             loadTasks();
